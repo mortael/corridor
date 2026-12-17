@@ -390,6 +390,7 @@ def play_video(video_id):
 
     resolved = False
     proxy = None
+    player = CorridorPlayer(token=token, uid=uid, video_id=numeric_video_id) if token and uid else None
 
     if dash_url:
         is_helper = Helper('mpd', drm='com.widevine.alpha')
@@ -437,8 +438,8 @@ def play_video(video_id):
 
     # Monitor playback and report progress (blocks until playback ends)
     try:
-        if token and uid:
-            CorridorPlayer(token=token, uid=uid, video_id=numeric_video_id).monitor()
+        if player:
+            player.monitor()
     finally:
         if proxy:
             try:

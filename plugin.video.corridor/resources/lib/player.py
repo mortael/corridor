@@ -2,6 +2,7 @@
 # Monitors playback and reports progress back to corridordigital.com
 
 import time
+import threading
 import xbmc
 from resources.lib import api
 from resources.lib import kodi
@@ -12,10 +13,9 @@ class CorridorPlayer(xbmc.Player):
     Monitors playback and sends periodic progress reports to the API.
     Call monitor() after setResolvedUrl to block until playback ends.
 
-    The player object is created AFTER setResolvedUrl, so Kodi's
-    onPlayBackStarted callback can fire before we exist. monitor() therefore
-    polls the player state instead of relying on callbacks. The last known
-    position is tracked every tick because getTime() fails once playback stops.
+    Create the player before setResolvedUrl so callbacks can record short
+    playback sessions. Polling also detects starts if the callback is missed.
+    The last known position is tracked because getTime() fails after playback.
     """
 
     REPORT_INTERVAL = 30   # seconds between reports
@@ -28,6 +28,7 @@ class CorridorPlayer(xbmc.Player):
         self.video_id = video_id
 
         self._started = False
+        self._start_lock = threading.Lock()
         self._stopped = False
         self._reported_final = False
         self._total_ms = total_ms
@@ -35,8 +36,10 @@ class CorridorPlayer(xbmc.Player):
         self._last_report_wall = None
         self._session_watched_ms = 0
 
-    # Callbacks only flag the end; the monitor loop does the reporting so the
-    # final report happens exactly once.
+    def onPlayBackStarted(self):
+        self._mark_started()
+
+    # The monitor loop does the reporting so the final report happens once.
     def onPlayBackStopped(self):
         self._stopped = True
 
@@ -50,11 +53,14 @@ class CorridorPlayer(xbmc.Player):
         self._stopped = True
 
     def _mark_started(self):
-        self._started = True
-        self._last_report_wall = time.time()
-        self._refresh_position()
-        kodi.log('Playback started uid={0} vid={1} total={2:.0f}ms'.format(
-            self.uid, self.video_id, self._total_ms))
+        with self._start_lock:
+            if self._started:
+                return
+            self._last_report_wall = time.time()
+            self._refresh_position()
+            self._started = True
+            kodi.log('Playback started uid={0} vid={1} total={2:.0f}ms'.format(
+                self.uid, self.video_id, self._total_ms))
 
     def _refresh_position(self):
         """Update cached position/total while the player is still alive."""
@@ -96,7 +102,7 @@ class CorridorPlayer(xbmc.Player):
 
         # Wait for playback to actually start
         waited = 0
-        while not mon.abortRequested() and not self._stopped and waited < self.START_TIMEOUT:
+        while not mon.abortRequested() and not self._stopped and not self._started and waited < self.START_TIMEOUT:
             if self.isPlayingVideo():
                 self._mark_started()
                 break
