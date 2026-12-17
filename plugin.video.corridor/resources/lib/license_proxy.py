@@ -83,7 +83,8 @@ class LicenseProxy:
 
     def stop(self):
         if self._server:
-            self._server.shutdown()
+            if self._thread and self._thread.is_alive():
+                self._server.shutdown()
             self._server.server_close()  # release the socket
             self._server = None
             kodi.log('LicenseProxy: stopped')
