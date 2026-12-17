@@ -175,8 +175,13 @@ def get_json(url, token=None, extra_headers=None, timeout=30):
     r = requests.get(url, headers=_auth_headers(token, extra_headers), timeout=timeout)
     if r.status_code == 401 and token:
         kodi.log('401 from {0}: refreshing token'.format(url.split('?')[0]))
-        invalidate_token()
-        token = get_token()
+        cached = _cached_token(_cred_fingerprint(
+            kodi.get_setting('email'), kodi.get_setting('password')))
+        if cached and cached != token:
+            token = cached
+        else:
+            invalidate_token()
+            token = get_token()
         r = requests.get(url, headers=_auth_headers(token, extra_headers), timeout=timeout)
     r.raise_for_status()
     return r.json()
