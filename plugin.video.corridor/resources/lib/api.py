@@ -229,10 +229,10 @@ def report_progress(token, uid, video_id, current_ms, total_ms, duration_watched
                 # Token expired mid-playback: log in again, keep using the new one
                 invalidate_token()
                 new_token = get_token()
-                if new_token and new_token != token:
+                if new_token:
                     token = new_token
                     headers = _auth_headers(token, {'Content-Type': 'application/json'})
-                    continue
+                    r = requests.post(url, json=payload, headers=headers, timeout=10)
             if r.status_code < 400:
                 return True
             if r.status_code < 500 and r.status_code != 401:
