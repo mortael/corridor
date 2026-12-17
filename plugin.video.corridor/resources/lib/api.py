@@ -99,7 +99,7 @@ def get_token():
             home.setProperty(constants.TOKEN_CRED_PROP, fingerprint)
         return token
 
-    _login_failed = True
+    _login_failed = reason == 'credentials'
     if reason == 'credentials':
         _notify_once('Login failed: check email and password in addon settings')
     else:
