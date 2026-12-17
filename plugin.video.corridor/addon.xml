@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <addon id="plugin.video.corridor"
-version="1.3.8"
+version="1.4.0"
 name="Corridor Digital"
 provider-name="mortael">
 <requires>
@@ -19,7 +19,12 @@ provider-name="mortael">
     <icon>icon.png</icon>
     <fanart>fanart.jpg</fanart>
   </assets>
-  <news>v1.3.8
-- main.py: set resume position via InfoTagVideo.setResumePoint() instead of the deprecated ResumeTime/TotalTime list item properties</news>
+  <news>v1.4.0
+- Login token is cached in memory (Home window property) until shortly before it expires; no more login on every directory and playback. Dropped when credentials change or on HTTP 401 (then one automatic re-login and retry)
+- Failed login now shows a notification (wrong credentials / no password / unreachable) instead of silently hiding watch history
+- License proxy binds a free port chosen by the OS instead of fixed port 47952
+- Shared User-Agent/headers/KMS host moved to constants.py
+- Rows with more than 50 videos now load all pages (/pages/v1/row/{id}?page=N)
+- Final progress report is retried; periodic reports use the refreshed token on long playbacks</news>
 </extension>
 </addon>

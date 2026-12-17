@@ -3,7 +3,7 @@
 # Runs on localhost, receives the raw challenge from ISA, forwards to KMS,
 # returns the raw license response. This gives us full control over headers.
 #
-# ISA is pointed at http://localhost:PORT/widevine?cd=...
+# ISA is pointed at http://127.0.0.1:<free port>/widevine?cd=... (the OS picks the port)
 # instead of directly at kms.corridordigital.com
 
 import threading
@@ -11,9 +11,7 @@ import requests
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from urllib import parse as urllib_parse
 from resources.lib import kodi
-
-UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36'
-PROXY_PORT = 47952  # arbitrary local port
+from resources.lib.constants import UA, ORIGIN, KMS_BASE
 
 
 class LicenseHandler(BaseHTTPRequestHandler):
@@ -28,7 +26,7 @@ class LicenseHandler(BaseHTTPRequestHandler):
         kodi.log('LicenseProxy: received challenge {} bytes'.format(len(challenge)))
 
         # Reconstruct the real KMS URL from our path (ISA sends /widevine?cd=...)
-        kms_url = 'https://kms.corridordigital.com' + self.path
+        kms_url = KMS_BASE + self.path
 
         # Forward to KMS with exact headers the browser uses - no Content-Type
         try:
@@ -37,8 +35,8 @@ class LicenseHandler(BaseHTTPRequestHandler):
                 data=challenge,
                 headers={
                     'User-Agent': UA,
-                    'Origin': 'https://www.corridordigital.com',
-                    'Referer': 'https://www.corridordigital.com/',
+                    'Origin': ORIGIN,
+                    'Referer': ORIGIN + '/',
                     'Accept': '*/*',
                 },
                 timeout=15,
@@ -69,25 +67,32 @@ class LicenseProxy:
         self._server = None
         self._thread = None
 
+    @property
+    def port(self):
+        return self._server.server_address[1] if self._server else None
+
     def start(self):
         if self._server:
             return
-        self._server = HTTPServer(('127.0.0.1', PROXY_PORT), LicenseHandler)
+        # Port 0 = let the OS choose a free port, so a lingering instance or
+        # another program can never make the next playback fail to bind.
+        self._server = HTTPServer(('127.0.0.1', 0), LicenseHandler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()
-        kodi.log('LicenseProxy: started on port {}'.format(PROXY_PORT))
+        kodi.log('LicenseProxy: started on port {}'.format(self.port))
 
     def stop(self):
         if self._server:
             self._server.shutdown()
+            self._server.server_close()  # release the socket
             self._server = None
             kodi.log('LicenseProxy: stopped')
 
     def license_url(self, real_kms_url):
-        """Replace the kms.corridordigital.com host with our local proxy."""
+        """Replace the kms host with our local proxy (call after start())."""
         parsed = urllib_parse.urlparse(real_kms_url)
         proxied = parsed._replace(
             scheme='http',
-            netloc='127.0.0.1:{}'.format(PROXY_PORT)
+            netloc='127.0.0.1:{}'.format(self.port)
         )
         return urllib_parse.urlunparse(proxied)

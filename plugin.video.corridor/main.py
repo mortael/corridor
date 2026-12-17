@@ -4,9 +4,8 @@
 # v1.3.0: Watch history sync + progress reporting back to corridordigital.com
 
 import sys
-import requests
 from urllib import parse as urllib_parse
-import xbmcplugin, xbmcgui
+import xbmc, xbmcplugin, xbmcgui
 
 from resources.lib import constants
 from resources.lib import api
@@ -14,8 +13,6 @@ from resources.lib import kodi
 
 _url = sys.argv[0]
 _handle = int(sys.argv[1])
-
-UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36'
 
 VIDEO_ROW_TYPES = {'latest-list', 'free-media-list', 'season-banner', 'hot-list',
                    'user-recommendations', 'continue-watching'}
@@ -27,18 +24,42 @@ def get_url(**kwargs):
 
 
 def _make_request(url, token=None):
-    headers = {
-        'User-Agent': UA,
-        'Accept': 'application/json, text/plain, */*',
-        'Origin': 'https://www.corridordigital.com',
-        'Referer': 'https://www.corridordigital.com/',
-        'x-platform': 'web',
-    }
-    if token:
-        headers['Authorization'] = 'bearer ' + token
-    r = requests.get(url, headers=headers, timeout=30)
-    r.raise_for_status()
-    return r.json()
+    return api.get_json(url, token)
+
+
+def _get_token():
+    return api.get_token()
+
+
+def _row_media(row, token=None):
+    """
+    All items of a home-page row. The home page only inlines the first
+    PAGE_ROW_SIZE items; longer rows continue at /pages/v1/row/{id}?page=2...
+    (the same endpoint the official app pages through).
+    """
+    media = list(row.get('media', []))
+    row_id = row.get('id')
+    if row_id is None or len(media) < constants.PAGE_ROW_SIZE:
+        return media
+
+    seen = {m.get('id') or m.get('mediaId') or m.get('seasonId') for m in media}
+    for page in range(2, constants.MAX_ROW_PAGES + 1):
+        url = constants.ROW_URL.format(row_id=row_id, page=page, count=constants.PAGE_ROW_SIZE)
+        try:
+            more = api.get_json(url, token)
+        except Exception as e:
+            kodi.log('row {0} page {1} failed: {2}'.format(row_id, page, e), level=4)
+            break
+        if not isinstance(more, list) or not more:
+            break
+        for item in more:
+            key = item.get('id') or item.get('mediaId') or item.get('seasonId')
+            if key not in seen:
+                seen.add(key)
+                media.append(item)
+        if len(more) < constants.PAGE_ROW_SIZE:
+            break
+    return media
 
 
 def _pick_image(images, *preferred_types):
@@ -47,12 +68,6 @@ def _pick_image(images, *preferred_types):
             if img.get('type') == img_type:
                 return img['url']
     return images[0]['url'] if images else ''
-
-
-def _get_token():
-    if not kodi.get_setting('email'):
-        return None
-    return api.login()
 
 
 def _duration_secs(duration_str):
@@ -85,7 +100,7 @@ def _add_video_item(video, watch_history=None):
     subscription_only = video.get('subscriptionOnly', False)
 
     # Watch state from history API (takes priority over inline percent)
-    history = (watch_history or {}).get(vid_id, {})
+    history = (watch_history or {}).get(str(vid_id), {})
     percentage = history.get('percentage', video.get('percent', 0))
     resume_ms = history.get('startTimeMs', 0)
 
@@ -220,7 +235,7 @@ def list_video_row(row_type, row_name):
 
     for row in data.get('pageRows', []):
         if row.get('type') == row_type and row.get('name') == row_name:
-            for video in row.get('media', []):
+            for video in _row_media(row, token):
                 if not (video.get('id') or video.get('mediaId')):
                     continue
                 list_item, item_url, is_folder = _add_video_item(video, watch_history)
@@ -229,15 +244,17 @@ def list_video_row(row_type, row_name):
 
     xbmcplugin.addSortMethod(_handle, xbmcplugin.SORT_METHOD_DATEADDED)
     xbmcplugin.addSortMethod(_handle, xbmcplugin.SORT_METHOD_LABEL)
-    xbmcplugin.endOfDirectory(_handle)
+    # Watched/resume state comes from the server, so never serve this from Kodi's cache
+    xbmcplugin.endOfDirectory(_handle, cacheToDisc=False)
 
 
 def list_show_row(row_type, row_name):
     xbmcplugin.setPluginCategory(_handle, row_name)
     xbmcplugin.setContent(_handle, 'videos')
 
+    token = _get_token()
     try:
-        data = _make_request(constants.HOME_PAGE)
+        data = _make_request(constants.HOME_PAGE, token)
     except Exception as e:
         kodi.log('list_show_row error: ' + str(e), level=4)
         kodi.notify('Error: ' + str(e)[:80])
@@ -246,7 +263,7 @@ def list_show_row(row_type, row_name):
 
     for row in data.get('pageRows', []):
         if row.get('type') == row_type and row.get('name') == row_name:
-            for show in row.get('media', []):
+            for show in _row_media(row, token):
                 if not show.get('seasonId'):
                     continue
                 list_item, item_url, is_folder = _add_show_folder(show)
@@ -318,7 +335,8 @@ def list_season(season_id, catname=None):
 
     xbmcplugin.addSortMethod(_handle, xbmcplugin.SORT_METHOD_DATEADDED)
     xbmcplugin.addSortMethod(_handle, xbmcplugin.SORT_METHOD_LABEL)
-    xbmcplugin.endOfDirectory(_handle)
+    # Watched/resume state comes from the server, so never serve this from Kodi's cache
+    xbmcplugin.endOfDirectory(_handle, cacheToDisc=False)
 
 
 def play_video(video_id):
@@ -331,29 +349,12 @@ def play_video(video_id):
     from resources.lib.license_proxy import LicenseProxy
 
     token = _get_token()
-    device_id = kodi.get_setting(constants.DEVICE_ID_SETTING)
-
-    req_headers = {
-        'User-Agent': UA,
-        'Origin': 'https://www.corridordigital.com',
-        'x-platform': 'web',
-        'device-identifier': device_id,
-    }
-    if token:
-        req_headers['Authorization'] = 'bearer ' + token
 
     try:
-        r = requests.get(constants.VIDEO_URL.format(video_id=video_id),
-                         headers=req_headers, timeout=30)
-        if r.status_code != 200:
-            kodi.log('Video fetch failed HTTP {0}'.format(r.status_code), level=4)
-            kodi.notify('Failed to load video (HTTP {0})'.format(r.status_code))
-            xbmcplugin.setResolvedUrl(_handle, False, xbmcgui.ListItem())
-            return
-        data = r.json()
+        data = api.get_video_info(video_id, token)
     except Exception as e:
         kodi.log('play_video error: ' + str(e), level=4)
-        kodi.notify('Error: ' + str(e)[:80])
+        kodi.notify('Failed to load video: ' + str(e)[:80])
         xbmcplugin.setResolvedUrl(_handle, False, xbmcgui.ListItem())
         return
 
@@ -371,6 +372,7 @@ def play_video(video_id):
         play_item.setSubtitles(sub_urls)
 
     resolved = False
+    proxy = None
 
     if dash_url:
         is_helper = Helper('mpd', drm='com.widevine.alpha')
@@ -384,8 +386,8 @@ def play_video(video_id):
             proxied_license_url = proxy.license_url(widevine_url)
 
             stream_headers = urllib_parse.urlencode({
-                'User-Agent': UA,
-                'Origin': 'https://www.corridordigital.com',
+                'User-Agent': constants.UA,
+                'Origin': constants.ORIGIN,
             })
 
             play_item.setProperty('inputstream', 'inputstream.adaptive')
@@ -416,21 +418,20 @@ def play_video(video_id):
         xbmcplugin.setResolvedUrl(_handle, False, xbmcgui.ListItem())
         return
 
-    # Monitor playback and report progress, then stop the proxy
-    # CorridorPlayer gets actual duration from Kodi's getTotalTime()
-    if token and uid:
-        player = CorridorPlayer(token=token, uid=uid, video_id=numeric_video_id)
-        player.monitor()
-        if resolved:
+    # Monitor playback and report progress (blocks until playback ends)
+    try:
+        if token and uid:
+            CorridorPlayer(token=token, uid=uid, video_id=numeric_video_id).monitor()
+    finally:
+        if proxy:
             try:
                 proxy.stop()
             except Exception:
                 pass
-    elif resolved:
-        try:
-            proxy.stop()
-        except Exception:
-            pass
+
+    # Reload the listing so watched/resume state reflects what was just reported
+    if token and uid and xbmc.getInfoLabel('Container.FolderPath').startswith(_url):
+        xbmc.executebuiltin('Container.Refresh')
 
 
 def router(paramstring):
