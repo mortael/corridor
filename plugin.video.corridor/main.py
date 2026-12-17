@@ -43,7 +43,8 @@ def _row_media(row, token=None):
         return media
 
     seen = {m.get('id') or m.get('mediaId') or m.get('seasonId') for m in media}
-    for page in range(2, constants.MAX_ROW_PAGES + 1):
+    page = 2
+    while True:
         url = constants.ROW_URL.format(row_id=row_id, page=page, count=constants.PAGE_ROW_SIZE)
         try:
             more = api.get_json(url, token)
@@ -52,13 +53,15 @@ def _row_media(row, token=None):
             break
         if not isinstance(more, list) or not more:
             break
+        previous_count = len(media)
         for item in more:
             key = item.get('id') or item.get('mediaId') or item.get('seasonId')
             if key not in seen:
                 seen.add(key)
                 media.append(item)
-        if len(more) < constants.PAGE_ROW_SIZE:
+        if len(media) == previous_count or len(more) < constants.PAGE_ROW_SIZE:
             break
+        page += 1
     return media
 
 
