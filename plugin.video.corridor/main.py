@@ -392,52 +392,52 @@ def play_video(video_id):
     proxy = None
     player = CorridorPlayer(token=token, uid=uid, video_id=numeric_video_id) if token and uid else None
 
-    if dash_url:
-        is_helper = Helper('mpd', drm='com.widevine.alpha')
-        if is_helper.check_inputstream():
-            # Route license requests through our local proxy so we control
-            # exactly what headers are sent to kms.corridordigital.com.
-            # Browser HAR shows: no Content-Type, no Authorization — just
-            # Origin + User-Agent + raw Widevine challenge as POST body.
-            proxy = LicenseProxy()
-            proxy.start()
-            proxied_license_url = proxy.license_url(widevine_url)
-
-            stream_headers = urllib_parse.urlencode({
-                'User-Agent': constants.UA,
-                'Origin': constants.ORIGIN,
-            })
-
-            play_item.setProperty('inputstream', 'inputstream.adaptive')
-            # drm_legacy: KeySystem|LicenseURL|Headers
-            # License URL points to our local proxy which forwards to real KMS
-            play_item.setProperty('inputstream.adaptive.drm_legacy',
-                                  'com.widevine.alpha|{0}|'.format(proxied_license_url))
-            play_item.setProperty('inputstream.adaptive.stream_headers', stream_headers)
-            play_item.setMimeType('application/dash+xml')
-            play_item.setPath(dash_url)
-            play_item.setContentLookup(False)
-            xbmcplugin.setResolvedUrl(_handle, True, play_item)
-            resolved = True
-
-    if not resolved and hls_url:
-        is_helper = Helper('hls')
-        if is_helper.check_inputstream():
-            play_item.setProperty('inputstream', 'inputstream.adaptive')
-            play_item.setProperty('inputstream.adaptive.manifest_type', 'hls')
-            play_item.setMimeType('application/vnd.apple.mpegstream_url')
-            play_item.setPath(hls_url)
-            play_item.setContentLookup(False)
-            xbmcplugin.setResolvedUrl(_handle, True, play_item)
-            resolved = True
-
-    if not resolved:
-        kodi.notify('No playable stream found for video ' + str(video_id))
-        xbmcplugin.setResolvedUrl(_handle, False, xbmcgui.ListItem())
-        return
-
-    # Monitor playback and report progress (blocks until playback ends)
     try:
+        if dash_url:
+            is_helper = Helper('mpd', drm='com.widevine.alpha')
+            if is_helper.check_inputstream():
+                # Route license requests through our local proxy so we control
+                # exactly what headers are sent to kms.corridordigital.com.
+                # Browser HAR shows: no Content-Type, no Authorization — just
+                # Origin + User-Agent + raw Widevine challenge as POST body.
+                proxy = LicenseProxy()
+                proxy.start()
+                proxied_license_url = proxy.license_url(widevine_url)
+
+                stream_headers = urllib_parse.urlencode({
+                    'User-Agent': constants.UA,
+                    'Origin': constants.ORIGIN,
+                })
+
+                play_item.setProperty('inputstream', 'inputstream.adaptive')
+                # drm_legacy: KeySystem|LicenseURL|Headers
+                # License URL points to our local proxy which forwards to real KMS
+                play_item.setProperty('inputstream.adaptive.drm_legacy',
+                                      'com.widevine.alpha|{0}|'.format(proxied_license_url))
+                play_item.setProperty('inputstream.adaptive.stream_headers', stream_headers)
+                play_item.setMimeType('application/dash+xml')
+                play_item.setPath(dash_url)
+                play_item.setContentLookup(False)
+                xbmcplugin.setResolvedUrl(_handle, True, play_item)
+                resolved = True
+
+        if not resolved and hls_url:
+            is_helper = Helper('hls')
+            if is_helper.check_inputstream():
+                play_item.setProperty('inputstream', 'inputstream.adaptive')
+                play_item.setProperty('inputstream.adaptive.manifest_type', 'hls')
+                play_item.setMimeType('application/vnd.apple.mpegstream_url')
+                play_item.setPath(hls_url)
+                play_item.setContentLookup(False)
+                xbmcplugin.setResolvedUrl(_handle, True, play_item)
+                resolved = True
+
+        if not resolved:
+            kodi.notify('No playable stream found for video ' + str(video_id))
+            xbmcplugin.setResolvedUrl(_handle, False, xbmcgui.ListItem())
+            return
+
+        # Monitor playback and report progress (blocks until playback ends)
         if player:
             player.monitor()
     finally:
