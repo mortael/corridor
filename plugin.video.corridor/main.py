@@ -48,10 +48,12 @@ def _row_media(row, token=None):
         url = constants.ROW_URL.format(row_id=row_id, page=page, count=constants.PAGE_ROW_SIZE)
         try:
             more = api.get_json(url, token)
+            if not isinstance(more, list) or any(not isinstance(item, dict) for item in more):
+                raise ValueError('unexpected page response')
         except Exception as e:
             kodi.log('row {0} page {1} failed: {2}'.format(row_id, page, e), level=4)
-            break
-        if not isinstance(more, list) or not more:
+            raise RuntimeError('Failed to load row page {0}'.format(page)) from e
+        if not more:
             break
         previous_count = len(media)
         for item in more:
@@ -238,7 +240,13 @@ def list_video_row(row_type, row_name):
 
     for row in data.get('pageRows', []):
         if row.get('type') == row_type and row.get('name') == row_name:
-            for video in _row_media(row, token):
+            try:
+                media = _row_media(row, token)
+            except Exception as e:
+                kodi.notify('Error: ' + str(e)[:80])
+                xbmcplugin.endOfDirectory(_handle, succeeded=False, cacheToDisc=False)
+                return
+            for video in media:
                 if not (video.get('id') or video.get('mediaId')):
                     continue
                 list_item, item_url, is_folder = _add_video_item(video, watch_history)
@@ -266,7 +274,13 @@ def list_show_row(row_type, row_name):
 
     for row in data.get('pageRows', []):
         if row.get('type') == row_type and row.get('name') == row_name:
-            for show in _row_media(row, token):
+            try:
+                media = _row_media(row, token)
+            except Exception as e:
+                kodi.notify('Error: ' + str(e)[:80])
+                xbmcplugin.endOfDirectory(_handle, succeeded=False, cacheToDisc=False)
+                return
+            for show in media:
                 if not show.get('seasonId'):
                     continue
                 list_item, item_url, is_folder = _add_show_folder(show)
