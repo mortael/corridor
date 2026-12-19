@@ -209,13 +209,22 @@ def list_home():
         if not media or row_type == 'hero-carousel':
             continue
 
+        if row_type not in VIDEO_ROW_TYPES and row_type not in SHOW_ROW_TYPES:
+            continue
+
+        try:
+            label = '{0} ({1})'.format(row_name, len(_row_media(row, token)))
+        except Exception as e:
+            kodi.notify('Error: ' + str(e)[:80])
+            label = row_name
+
         if row_type in VIDEO_ROW_TYPES:
-            item = xbmcgui.ListItem(label='{0} ({1})'.format(row_name, len(media)))
+            item = xbmcgui.ListItem(label=label)
             item.getVideoInfoTag().setPlot(row_name)
             item_url = get_url(action='videorow', row_type=row_type, row_name=row_name)
             xbmcplugin.addDirectoryItem(_handle, item_url, item, True)
         elif row_type in SHOW_ROW_TYPES:
-            item = xbmcgui.ListItem(label='{0} ({1})'.format(row_name, len(media)))
+            item = xbmcgui.ListItem(label=label)
             item.getVideoInfoTag().setPlot(row_name)
             item_url = get_url(action='showrow', row_type=row_type, row_name=row_name)
             xbmcplugin.addDirectoryItem(_handle, item_url, item, True)

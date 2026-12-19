@@ -96,6 +96,47 @@ class RowPaginationTests(unittest.TestCase):
                 self.kodi.notify.assert_not_called()
                 self.assertNotEqual(self.plugin.endOfDirectory.call_args.kwargs.get('succeeded'), False)
 
+    def test_home_labels_count_all_pages_for_video_and_show_rows(self):
+        for row_type in ('latest-list', 'playlist'):
+            with self.subTest(row_type=row_type):
+                self.reset_state()
+                self.main.xbmcgui.reset_mock()
+                self.row['type'] = row_type
+                self.api.get_json.side_effect = [
+                    {'pageRows': [self.row]},
+                    [{'id': 3}, {'id': 4}],
+                    [{'id': 5}],
+                ]
+
+                self.main.list_home()
+
+                self.main.xbmcgui.ListItem.assert_any_call(label='Row (5)')
+                self.assertEqual(self.api.get_json.call_count, 3)
+                self.kodi.notify.assert_not_called()
+
+    def test_home_short_row_and_failed_pagination(self):
+        for failure in (False, True):
+            with self.subTest(failure=failure):
+                self.reset_state()
+                self.main.xbmcgui.reset_mock()
+                self.row['type'] = 'latest-list'
+                if failure:
+                    self.api.get_json.side_effect = [
+                        {'pageRows': [self.row]}, OSError('offline'),
+                    ]
+                else:
+                    self.row['media'] = self.row['media'][:1]
+
+                self.main.list_home()
+
+                self.main.xbmcgui.ListItem.assert_any_call(
+                    label='Row' if failure else 'Row (1)')
+                self.assertEqual(self.api.get_json.call_count, 2 if failure else 1)
+                if failure:
+                    self.kodi.notify.assert_called_once_with('Error: Failed to load row page 2')
+                else:
+                    self.kodi.notify.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
